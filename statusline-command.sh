@@ -33,30 +33,20 @@ if [ -d "${dir}/.git" ] || git -C "$dir" rev-parse --git-dir > /dev/null 2>&1; t
   branch=$(git -C "$dir" symbolic-ref --short HEAD 2>/dev/null || git -C "$dir" rev-parse --short HEAD 2>/dev/null)
 fi
 
-# --- usage stats (5h / 7d) from cache ---
-CACHE_FILE="/tmp/.claude_usage_cache"
-five_h=""
-seven_d=""
-five_h_reset=""
-seven_d_reset=""
+# --- usage stats (5h / 7d) ---
+# Claude Code passes subscription rate limits in .rate_limits; resets_at is a Unix epoch.
+# The field may be absent (e.g. when not on a Claude subscription), so all values may be empty.
+pct() { [ -n "$1" ] && printf "%.0f" "$1"; }
+five_h=$(pct "$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')")
+seven_d=$(pct "$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')")
+five_h_reset=$(echo "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
+seven_d_reset=$(echo "$input" | jq -r '.rate_limits.seven_day.resets_at // empty')
 
-if [ -f "$CACHE_FILE" ]; then
-  five_h=$(sed -n '1p' "$CACHE_FILE")
-  seven_d=$(sed -n '2p' "$CACHE_FILE")
-  five_h_reset=$(sed -n '3p' "$CACHE_FILE")
-  seven_d_reset=$(sed -n '4p' "$CACHE_FILE")
-else
-  bash ~/.claude/fetch-usage.sh > /dev/null 2>&1 &
-fi
-
-# --- compute_delta: given a raw ISO timestamp, returns human-readable time until reset ---
+# --- compute_delta: given a Unix epoch, returns human-readable time until reset ---
 compute_delta() {
-  clean=$(echo "$1" | sed 's/\.[0-9]*//' | sed 's/[+-][0-9][0-9]:[0-9][0-9]$//' | sed 's/Z$//')
-  reset_epoch=$(TZ=UTC date -j -f "%Y-%m-%dT%H:%M:%S" "$clean" "+%s" 2>/dev/null)
-  [ -z "$reset_epoch" ] && reset_epoch=$(TZ=UTC date -d "${clean%%T*} ${clean#*T}" "+%s" 2>/dev/null)
-  if [ -z "$reset_epoch" ]; then return; fi
+  case "$1" in ''|*[!0-9]*) return ;; esac
   now_epoch=$(date -u "+%s")
-  diff=$(( reset_epoch - now_epoch ))
+  diff=$(( $1 - now_epoch ))
   if [ "$diff" -le 0 ]; then echo "now"; return; fi
   days=$(( diff / 86400 ))
   hours=$(( (diff % 86400) / 3600 ))
@@ -124,3 +114,5 @@ if [ -n "$ctx_str" ]; then
   printf "\033[38;2;156;162;175mctx %s\033[0m" "$ctx_str"
   [ -n "$ctx_tokens_str" ] && printf " \033[2m\033[38;2;156;162;175m(%s)\033[0m" "$ctx_tokens_str"
 fi
+
+exit 0
